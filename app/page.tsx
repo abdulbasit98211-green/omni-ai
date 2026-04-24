@@ -198,15 +198,29 @@ export default function Page() {
       ? [{ role: "system", content: settings.customInstructions }] 
       : [];
 
-    // We keep the "real" prompt for the API call but show a cleaner one in the UI
+    const imageChips = fileChips.filter(c => c.type === 'image' && c.data_uri);
+    
+    let userContent: any = finalContent;
+    if (imageChips.length > 0) {
+      userContent = [
+        { type: 'text', text: finalContent },
+        ...imageChips.map(c => ({
+          type: 'image_url',
+          image_url: { url: c.data_uri }
+        }))
+      ];
+    }
+
     const apiMessages = [
       ...systemMsg,
       ...messages.map(m => ({
         role: m.role === "ai" ? "assistant" : "user",
         content: m.content
       })),
-      { role: "user", content: finalContent }
+      { role: "user", content: userContent }
     ];
+
+
 
     const newMessages = [...messages, userMsg];
     setMessages(newMessages);

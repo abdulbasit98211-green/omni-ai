@@ -1,9 +1,10 @@
 from pydantic import BaseModel
-from typing import Literal, List, Optional
+from typing import Literal, List, Optional, Any, Union
 
 class ChatMessage(BaseModel):
     role: Literal["user", "assistant", "system"]
-    content: str
+    content: Union[str, List[Any]]
+
 
 class ChatRequest(BaseModel):
     model: str

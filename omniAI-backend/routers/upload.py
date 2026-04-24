@@ -15,34 +15,42 @@ async def upload_file(file: UploadFile = File(...)):
         content = await file.read()
         extracted_text = ""
         
-        if filename.endswith(".pdf"):
-            # Process PDF with pypdf
-            pdf_reader = pypdf.PdfReader(io.BytesIO(content))
-            for page in pdf_reader.pages:
-                extracted_text += (page.extract_text() or "") + "\n"
-
+        if filename.lower().endswith((".pdf", ".docx", ".txt")):
+            if filename.endswith(".pdf"):
+                pdf_reader = pypdf.PdfReader(io.BytesIO(content))
+                for page in pdf_reader.pages:
+                    extracted_text += (page.extract_text() or "") + "\n"
+            elif filename.endswith(".docx"):
+                doc = docx.Document(io.BytesIO(content))
+                extracted_text = "\n".join([paragraph.text for paragraph in doc.paragraphs])
+            elif filename.endswith(".txt"):
+                extracted_text = content.decode("utf-8", errors="ignore")
             
-        elif filename.endswith(".docx"):
-            # Process Word
-            doc = docx.Document(io.BytesIO(content))
-            extracted_text = "\n".join([paragraph.text for paragraph in doc.paragraphs])
+            if not extracted_text.strip():
+                raise HTTPException(status_code=400, detail="The uploaded file is empty or contains no readable text.")
+                
+            return {
+                "filename": filename,
+                "text": extracted_text,
+                "type": "document",
+                "size": f"{len(content) / 1024 / 1024:.2f} MB" if len(content) > 1024*1024 else f"{len(content) / 1024:.1f} KB"
+            }
             
-        elif filename.endswith(".txt"):
-            # Process Text
-            extracted_text = content.decode("utf-8", errors="ignore")
+        elif filename.lower().endswith((".png", ".jpg", ".jpeg", ".webp")):
+            import base64
+            encoded_string = base64.b64encode(content).decode("utf-8")
+            data_uri = f"data:{content_type};base64,{encoded_string}"
+            
+            return {
+                "filename": filename,
+                "type": "image",
+                "data_uri": data_uri,
+                "size": f"{len(content) / 1024:.1f} KB"
+            }
             
         else:
-            raise HTTPException(status_code=400, detail="Unsupported file type. Please upload a PDF, DOCX, or TXT file.")
-            
-        if not extracted_text.strip():
-            raise HTTPException(status_code=400, detail="The uploaded file is empty or contains no readable text.")
-            
-        # Return summary/metadata
-        return {
-            "filename": filename,
-            "text": extracted_text,
-            "size": f"{len(content) / 1024 / 1024:.1f} MB"
-        }
+            raise HTTPException(status_code=400, detail="Unsupported file type. Please upload PDF, DOCX, TXT or an Image.")
+
         
     except Exception as e:
         print(f"Error processing file {filename}: {str(e)}")

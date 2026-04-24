@@ -16,7 +16,10 @@ export interface FileChip {
   name: string
   size: string
   content?: string
+  type?: 'document' | 'image'
+  data_uri?: string
 }
+
 
 
 export interface ToastItem {
