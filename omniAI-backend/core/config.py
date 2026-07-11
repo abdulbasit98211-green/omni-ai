@@ -13,6 +13,12 @@ OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")      # used by Whisper (direct Open
 NEXTAUTH_SECRET = os.getenv("NEXTAUTH_SECRET")     # shared with frontend to verify JWTs
 DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/omniai")
 
+# Comma-separated list of allowed CORS origins. In production set this to the
+# deployed frontend URL (e.g. https://omniai.vercel.app). Defaults to local dev.
+ALLOWED_ORIGINS = [
+    o.strip() for o in os.getenv("ALLOWED_ORIGINS", "http://localhost:3000").split(",") if o.strip()
+]
+
 if OPENROUTER_API_KEY:
     logger.info("OPENROUTER_API_KEY loaded successfully.")
 else:
