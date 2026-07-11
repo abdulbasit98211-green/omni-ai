@@ -78,7 +78,7 @@ test.describe('OmniAI Chat Smoke Test', () => {
     // Mock chat to return different content based on model
     await page.route('**/api/chat', async (route) => {
       const postData = JSON.parse(route.request().postData() || '{}');
-      const isSplit = postData.model === 'gemini-1.5-pro' || postData.model === 'google/gemini-pro-1.5';
+      const isSplit = postData.model === 'gemini';
       const reply = isSplit ? 'Response from Model B.' : 'Response from Model A.';
       
       await route.fulfill({
@@ -104,7 +104,7 @@ test.describe('OmniAI Chat Smoke Test', () => {
     await page.locator('.group').filter({ hasText: 'Settings' }).first().click();
     await page.getByText('Smart AI').click();
     await page.locator('div').filter({ hasText: /^Preferred Comparison/ }).getByRole('switch').click();
-    await page.getByRole('button', { name: 'Save Changes' }).click();
+    await page.keyboard.press('Escape');
 
     // Send a message
     const chatInput = page.getByPlaceholder('Ask anything...');
