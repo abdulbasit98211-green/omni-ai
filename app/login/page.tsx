@@ -72,7 +72,7 @@ export default function LoginPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),
       });
-      let data = {};
+      let data: any = {};
       try {
         data = await res.json();
       } catch (e) {
