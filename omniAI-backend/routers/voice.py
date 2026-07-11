@@ -1,43 +1,53 @@
-from fastapi import APIRouter, UploadFile, File, HTTPException
+import logging
+import tempfile
 import os
+from fastapi import APIRouter, UploadFile, File, HTTPException, Request, Depends
 from openai import AsyncOpenAI
-from core.config import OPENROUTER_API_KEY
+from core.config import OPENAI_API_KEY
+from core.auth import require_user
+from core.rate_limit import limiter
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
-client = None
-if OPENROUTER_API_KEY:
-    client = AsyncOpenAI(
-        api_key=OPENROUTER_API_KEY,
-        base_url="https://openrouter.ai/api/v1"
-    )
+_whisper_client: AsyncOpenAI | None = None
+if OPENAI_API_KEY:
+    _whisper_client = AsyncOpenAI(api_key=OPENAI_API_KEY)
+else:
+    logger.warning("OPENAI_API_KEY not set — /api/transcribe will return 503.")
+
 
 @router.post("/transcribe")
-async def transcribe_audio(file: UploadFile = File(...)):
-    if not client:
-        raise HTTPException(status_code=500, detail="Transcription service not configured.")
-        
+@limiter.limit("10/minute")
+async def transcribe_audio(request: Request, file: UploadFile = File(...), user_id: str = Depends(require_user)):
+    if _whisper_client is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Transcription not configured: OPENAI_API_KEY is missing.",
+        )
+
+    suffix = os.path.splitext(file.filename or "audio")[1] or ".webm"
+    tmp_path: str | None = None
     try:
-        # Save temp file
-        temp_filename = f"temp_{file.filename}"
-        with open(temp_filename, "wb") as buffer:
-            buffer.write(await file.read())
-            
-        # Transcribe using Whisper (OpenRouter supports this or use direct OpenAI)
-        # Note: OpenRouter model name for whisper is usually "openai/whisper-1"
-        with open(temp_filename, "rb") as audio_file:
-            transcript = await client.audio.transcriptions.create(
-                model="openai/whisper-1", 
-                file=audio_file
+        audio_bytes = await file.read()
+        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+            tmp.write(audio_bytes)
+            tmp_path = tmp.name
+
+        with open(tmp_path, "rb") as audio_file:
+            transcript = await _whisper_client.audio.transcriptions.create(
+                model="whisper-1",
+                file=audio_file,
             )
-            
-        # Clean up
-        os.remove(temp_filename)
-        
+
+        logger.info("Transcription successful (%d bytes).", len(audio_bytes))
         return {"text": transcript.text}
-        
-    except Exception as e:
-        print(f"Transcription error: {str(e)}")
-        if os.path.exists(f"temp_{file.filename}"):
-            os.remove(f"temp_{file.filename}")
-        raise HTTPException(status_code=500, detail=f"Failed to transcribe: {str(e)}")
+
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Transcription error: %s", exc)
+        raise HTTPException(status_code=500, detail="Failed to transcribe audio.")
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            os.remove(tmp_path)
