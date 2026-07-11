@@ -103,7 +103,7 @@ test.describe('OmniAI Chat Smoke Test', () => {
     // Open settings and enable compare mode
     await page.locator('.group').filter({ hasText: 'Settings' }).first().click();
     await page.getByText('Smart AI').click();
-    await page.locator('div').filter({ has: page.getByText('Preferred Comparison') }).locator('button').first().click();
+    await page.locator('div').filter({ hasText: /^Preferred Comparison/ }).getByRole('switch').click();
     await page.getByRole('button', { name: 'Save Changes' }).click();
 
     // Send a message
