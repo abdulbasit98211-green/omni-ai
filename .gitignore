@@ -23,3 +23,8 @@ yarn-error.log*
 # OS
 .DS_Store
 Thumbs.db
+
+# Test reports
+playwright-report/
+test-results/
+.pytest_cache/
