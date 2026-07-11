@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
-import { SquarePen, Search, Bookmark, Grid2x2, MessageSquare, SlidersHorizontal, UserCircle, Settings, HelpCircle, PanelLeftClose, PanelLeft, Pencil, Trash2 } from 'lucide-react';
-import { MOCK_HISTORY } from '@/lib/mockData';
+import { useSession, signOut } from 'next-auth/react';
+import { SquarePen, Search, Bookmark, Grid2x2, MessageSquare, SlidersHorizontal, Settings, HelpCircle, PanelLeftClose, PanelLeft, Pencil, Trash2, LogOut } from 'lucide-react';
 import { MODELS } from '@/lib/models';
 
 export default function Rail({
@@ -21,8 +21,12 @@ export default function Rail({
   onSettingsClick?: () => void;
   onHelpClick?: () => void;
 }) {
+  const { data: session } = useSession();
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
+
+  const userEmail = session?.user?.email ?? '';
+  const userInitial = userEmail ? userEmail[0].toUpperCase() : '?';
 
   const topIcons = [
     { icon: SquarePen, tooltip: 'New Chat', active: !activeChatId, title: 'New Chat', action: () => setActiveChatId('new') },
@@ -34,7 +38,6 @@ export default function Rail({
   ];
 
   const bottomIcons = [
-    { icon: UserCircle, tooltip: 'Profile', title: 'Profile' },
     { icon: Settings, tooltip: 'Settings', title: 'Settings', action: onSettingsClick },
     { icon: HelpCircle, tooltip: 'Help', title: 'Help', action: onHelpClick },
   ];
@@ -140,12 +143,39 @@ export default function Rail({
         )}
       </div>
 
-      {/* Bottom Icons */}
+      {/* Bottom — settings, help, user profile */}
       <div className="flex flex-col w-full shrink-0 mt-2">
         {bottomIcons.map(renderIcon)}
+
+        {/* User profile + sign out */}
+        <div
+          className={`relative group flex items-center h-12 w-full cursor-pointer transition-colors border-l-[3px] border-transparent hover:bg-white/50 ${isOpen ? 'px-4' : 'justify-center'}`}
+          onClick={() => signOut({ callbackUrl: '/login' })}
+          title="Sign out"
+        >
+          {/* Avatar circle */}
+          <div className="w-[22px] h-[22px] rounded-full flex items-center justify-center shrink-0 text-white text-[11px] font-bold"
+            style={{ background: '#534AB7' }}>
+            {userInitial}
+          </div>
+
+          {isOpen && (
+            <div className="ml-3 flex-1 min-w-0">
+              <div className="text-[12px] font-medium text-text-primary truncate">{userEmail}</div>
+              <div className="text-[10px] text-text-muted flex items-center gap-1">
+                <LogOut size={9} /> Sign out
+              </div>
+            </div>
+          )}
+
+          {!isOpen && (
+            <div className="absolute left-[64px] bg-black bg-opacity-80 text-white text-[11px] px-2 py-1 rounded whitespace-nowrap opacity-0 group-hover:opacity-100 pointer-events-none z-50">
+              Sign out ({userEmail})
+            </div>
+          )}
+        </div>
       </div>
 
     </div>
   );
 }
-

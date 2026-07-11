@@ -1,5 +1,6 @@
 import './globals.css'
 import type { Metadata } from 'next'
+import Providers from './providers'
 
 export const metadata: Metadata = {
   title: 'OmniAI',
@@ -14,7 +15,7 @@ export default function RootLayout({
   return (
     <html lang="en" className="h-full">
       <body className="h-full overflow-hidden antialiased text-text-primary">
-        {children}
+        <Providers>{children}</Providers>
       </body>
     </html>
   )

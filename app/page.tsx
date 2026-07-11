@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useCallback, useEffect } from 'react';
+import { useSession } from 'next-auth/react';
 import { Message, FileChip, ToastItem, Model } from '@/lib/types';
 import { MODELS } from '@/lib/models';
 
@@ -18,6 +19,7 @@ import ShortcutsModal from '@/components/ShortcutsModal';
 import { SquarePen, Search, MessageSquare, Bookmark, UserCircle, UploadCloud } from 'lucide-react';
 
 export default function Page() {
+  const { data: session } = useSession();
   const [activeModel, setActiveModel] = useState<Model>(MODELS[2]); // Claude default
   const [messages, setMessages] = useState<Message[]>([]);
   const [history, setHistory] = useState<any[]>([]);
@@ -59,12 +61,19 @@ export default function Page() {
 
   const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 
-
+  /** Returns Authorization header for all backend requests. */
+  const authHeaders = useCallback((): Record<string, string> => {
+    if (!session?.backendToken) return {};
+    return { Authorization: `Bearer ${session.backendToken}` };
+  }, [session]);
 
   // Fetch History
   const fetchHistory = useCallback(async () => {
+    if (!session?.backendToken) return;
     try {
-      const res = await fetch(`${API_BASE}/api/history`);
+      const res = await fetch(`${API_BASE}/api/history`, {
+        headers: authHeaders(),
+      });
       if (res.ok) {
         const data = await res.json();
         setHistory(data);
@@ -72,7 +81,7 @@ export default function Page() {
     } catch (err) {
       console.error("Failed to fetch history:", err);
     }
-  }, [API_BASE]);
+  }, [API_BASE, session, authHeaders]);
 
   // Load Settings from LocalStorage
   useEffect(() => {
@@ -123,14 +132,16 @@ export default function Page() {
   }, [settings.theme, settings.fontSize, settings.chatDensity]);
 
   useEffect(() => {
-    fetchHistory();
-  }, [fetchHistory]);
+    if (session?.backendToken) fetchHistory();
+  }, [session, fetchHistory]);
 
 
   // Load Session
   const loadSession = async (id: string) => {
     try {
-      const res = await fetch(`${API_BASE}/api/history/${id}`);
+      const res = await fetch(`${API_BASE}/api/history/${id}`, {
+        headers: authHeaders(),
+      });
       if (res.ok) {
         const data = await res.json();
         setActiveChatId(data.id);
@@ -182,14 +193,13 @@ export default function Page() {
 
     const fileInfo = fileChips.length > 0 ? `\n\n*(Attached files: ${fileChips.map(c => c.name).join(', ')})*` : '';
     
-    // We prepend the file context to a hidden part or just the content
     const promptPrefix = fileContexts ? `The user has attached some files. Here is their content:\n\n${fileContexts}\n\nUser Question: ` : '';
     const finalContent = promptPrefix + text + fileInfo;
 
     const userMsg: Message = {
       id: Date.now().toString(),
       role: 'user',
-      content: text + fileInfo, // Only show the message + names in UI
+      content: text + fileInfo,
       timestamp: new Date()
     };
 
@@ -220,8 +230,6 @@ export default function Page() {
       { role: "user", content: userContent }
     ];
 
-
-
     const newMessages = [...messages, userMsg];
     setMessages(newMessages);
     setFileChips([]); // Clear chips
@@ -250,7 +258,10 @@ export default function Page() {
       try {
         const response = await fetch(`${API_BASE}/api/chat`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...authHeaders(),
+          },
           body: JSON.stringify({
             model: model.id,
             messages: chatHistory,
@@ -265,7 +276,7 @@ export default function Page() {
         const reader = response.body?.getReader();
         const decoder = new TextDecoder();
         let fullContent = '';
-        let buffer = ''; // Buffer for partial lines
+        let buffer = '';
 
         if (reader) {
           while (true) {
@@ -274,7 +285,7 @@ export default function Page() {
 
             buffer += decoder.decode(value, { stream: true });
             const lines = buffer.split('\n');
-            buffer = lines.pop() || ''; // Keep the last partial line in buffer
+            buffer = lines.pop() || '';
 
             for (const line of lines) {
               const trimmed = line.trim();
@@ -289,20 +300,22 @@ export default function Page() {
                     ));
                   }
                 } catch (e) {
-                  // Partial JSON or error, ignore and continue
+                  // Partial JSON, ignore
                 }
               }
             }
           }
         }
 
-
-        // Save to history only for primary model completion (or both if desired)
+        // Save to history only for primary model completion
         if (isPrimary) {
           const finalMessages = [...newMessages, { ...aiMsg, content: fullContent }];
           await fetch(`${API_BASE}/api/history`, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: {
+              "Content-Type": "application/json",
+              ...authHeaders(),
+            },
             body: JSON.stringify({
               id: chatId,
               title: text.slice(0, 40) + (text.length > 40 ? '...' : ''),
@@ -397,7 +410,6 @@ export default function Page() {
       <main className="flex-1 flex flex-col h-full relative"
         onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
         onDragLeave={(e) => {
-          // ensure we only leave when leaving the container boundary
           if (e.currentTarget === e.target || !e.currentTarget.contains(e.relatedTarget as Node)) {
             setIsDragging(false);
           }
@@ -414,6 +426,7 @@ export default function Page() {
               addToast(`Uploading ${file.name}...`);
               const res = await fetch(`${API_BASE}/api/upload`, {
                 method: 'POST',
+                headers: authHeaders(),
                 body: formData
               });
               if (!res.ok) throw new Error('Upload failed');
