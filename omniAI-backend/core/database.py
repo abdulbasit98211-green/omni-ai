@@ -108,24 +108,37 @@ def init_db():
                 except psycopg.errors.DuplicateColumn:
                     pass
 
-                # Phase 3: pgvector extension + document_chunks table
+                # Phase 3: pgvector extension + document_chunks table.
+                # The CREATE EXTENSION runs in its own savepoint: if pgvector is
+                # not installed on this server, the failure is contained and the
+                # core tables above still commit (RAG is simply disabled) instead
+                # of aborting the whole transaction and leaving the DB empty.
+                pgvector_ok = True
                 try:
-                    cursor.execute("CREATE EXTENSION IF NOT EXISTS vector")
-                except Exception:
-                    logger.warning("pgvector extension not available — RAG disabled.")
+                    with conn.transaction():
+                        cursor.execute("CREATE EXTENSION IF NOT EXISTS vector")
+                except Exception as exc:
+                    pgvector_ok = False
+                    logger.warning("pgvector extension not available — RAG disabled: %s", exc)
 
-                cursor.execute("""
-                CREATE TABLE IF NOT EXISTS document_chunks (
-                    id TEXT PRIMARY KEY,
-                    user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
-                    session_id TEXT REFERENCES sessions(id) ON DELETE CASCADE,
-                    filename TEXT NOT NULL,
-                    chunk_index INT NOT NULL,
-                    chunk_text TEXT NOT NULL,
-                    embedding vector(1536),
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-                """)
+                if pgvector_ok:
+                    cursor.execute("""
+                    CREATE TABLE IF NOT EXISTS document_chunks (
+                        id TEXT PRIMARY KEY,
+                        user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+                        session_id TEXT REFERENCES sessions(id) ON DELETE CASCADE,
+                        filename TEXT NOT NULL,
+                        chunk_index INT NOT NULL,
+                        chunk_text TEXT NOT NULL,
+                        embedding vector(1536),
+                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """)
+                else:
+                    logger.warning(
+                        "Skipping document_chunks table creation (pgvector missing). "
+                        "Core tables (users/sessions/messages) are unaffected."
+                    )
 
             conn.commit()
             logger.info("Database initialized successfully at Postgres instance.")
