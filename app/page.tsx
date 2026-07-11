@@ -263,7 +263,8 @@ export default function Page() {
             ...authHeaders(),
           },
           body: JSON.stringify({
-            model: model.id,
+            model: settings.autoRouting ? "auto" : model.id,
+            auto_routing: settings.autoRouting,
             messages: chatHistory,
             stream: settings.streaming,
             temperature: settings.temperature,
@@ -292,10 +293,18 @@ export default function Page() {
               if (trimmed.startsWith('data: ')) {
                 try {
                   const data = JSON.parse(trimmed.slice(6));
-                  if (data.content) {
+                  // Phase 1: route_info event carries routing metadata
+                  if (data.event === 'route_info') {
+                    const routedName = data.model;
+                    setMessages(prev => prev.map(m =>
+                      m.id === aiMsgId
+                        ? { ...m, routedModel: routedName, routeReason: data.reason }
+                        : m
+                    ));
+                  } else if (data.content) {
                     setIsTyping(false);
                     fullContent += data.content;
-                    setMessages(prev => prev.map(m => 
+                    setMessages(prev => prev.map(m =>
                       m.id === aiMsgId ? { ...m, content: fullContent } : m
                     ));
                   }

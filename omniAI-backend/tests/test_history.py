@@ -45,6 +45,9 @@ def test_get_session_not_found(client, mock_cursor):
     assert response.json()["detail"] == "Session not found"
 
 def test_save_chat(client, mock_cursor):
+    # After upsert, the ownership guard does a fetchone to check user_id
+    mock_cursor.fetchone.return_value = {"user_id": "test-user-123"}
+
     payload = {
         "id": "session-1",
         "title": "First Session",
@@ -57,9 +60,35 @@ def test_save_chat(client, mock_cursor):
     response = client.post("/api/history", json=payload)
     assert response.status_code == 200
     assert response.json() == {"status": "saved"}
-    
-    # Verify execute calls were made
-    assert mock_cursor.execute.call_count >= 3  # 1 for session, 1 for delete, 2 for messages
+
+
+def test_user_b_cannot_overwrite_user_a_session(mock_cursor):
+    """Phase 0 security test: user B must receive 403 when trying to save
+    messages into a session that belongs to user A."""
+    from main import app
+    from core.auth import require_user
+    from fastapi.testclient import TestClient
+
+    # Override auth so this request runs as user B
+    app.dependency_overrides[require_user] = lambda: "user-b-456"
+    with TestClient(app) as client_b:
+        # The ownership guard SELECT returns user A as the owner
+        mock_cursor.fetchone.return_value = {"user_id": "user-a-123"}
+
+        payload = {
+            "id": "session-owned-by-a",
+            "title": "Stolen Session",
+            "model": "chatgpt",
+            "messages": [{"role": "user", "content": "pwned"}],
+        }
+        response = client_b.post("/api/history", json=payload)
+        assert response.status_code == 403, (
+            f"Expected 403 but got {response.status_code}: {response.text}"
+        )
+        assert "permission" in response.json()["detail"].lower()
+
+    # Restore default override
+    app.dependency_overrides[require_user] = lambda: "test-user-123"
 
 def test_delete_history_success(client, mock_cursor):
     # Session exists

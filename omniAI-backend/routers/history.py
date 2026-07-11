@@ -64,7 +64,7 @@ def get_session(session_id: str, user_id: str = Depends(require_user)):
 def save_chat(session: SessionDetail, user_id: str = Depends(require_user)):
     with get_db() as conn:
         with conn.cursor() as cursor:
-            # Upsert session — stores user_id; conflict update only proceeds when user_id matches
+            # Upsert session — only updates when user_id matches (or it is a new insert)
             cursor.execute("""
                 INSERT INTO sessions (id, title, model, user_id, updated_at)
                 VALUES (%s, %s, %s, %s, CURRENT_TIMESTAMP)
@@ -74,6 +74,22 @@ def save_chat(session: SessionDetail, user_id: str = Depends(require_user)):
                     updated_at = excluded.updated_at
                 WHERE sessions.user_id = excluded.user_id
             """, (session.id, session.title, session.model, user_id))
+
+            # Ownership guard — verify the session is ours before touching messages.
+            # The upsert above is a no-op when user_id doesn't match, so we must
+            # check explicitly to prevent wiping another user's messages.
+            cursor.execute(
+                "SELECT user_id FROM sessions WHERE id = %s", (session.id,)
+            )
+            row = cursor.fetchone()
+            if row is None:
+                # Insert somehow failed — treat as forbidden
+                raise HTTPException(status_code=403, detail="Cannot save session.")
+            if row["user_id"] != user_id:
+                raise HTTPException(
+                    status_code=403,
+                    detail="You do not have permission to modify this session.",
+                )
 
             # Clear and re-insert messages for the session
             cursor.execute("DELETE FROM messages WHERE session_id = %s", (session.id,))
@@ -88,6 +104,7 @@ def save_chat(session: SessionDetail, user_id: str = Depends(require_user)):
         conn.commit()
     logger.info("Saved session %s (%d messages) for user %s.", session.id, len(session.messages), user_id)
     return {"status": "saved"}
+
 
 
 @router.delete("/history/{session_id}")

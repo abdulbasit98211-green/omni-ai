@@ -15,16 +15,26 @@ router = APIRouter()
 @limiter.limit("20/minute")
 async def chat(request: Request, payload: ChatRequest, user_id: str = Depends(require_user)):
     try:
-        result = await route(payload)
+        result, routed_model, route_reason = await route(payload)
 
         if payload.stream:
             async def generate():
+                # Phase 1: emit route_info as the first SSE event so the UI
+                # can show a "Routed to Claude — reasoning task" badge
+                if routed_model:
+                    yield f"data: {json.dumps({'event': 'route_info', 'model': routed_model, 'reason': route_reason})}\n\n"
+
                 async for chunk in result:
                     yield f"data: {json.dumps({'content': chunk})}\n\n"
 
             return StreamingResponse(generate(), media_type="text/event-stream")
 
-        return ChatResponse(content=result, model=payload.model)
+        return ChatResponse(
+            content=result,
+            model=routed_model or payload.model,
+            routed_model=routed_model,
+            route_reason=route_reason,
+        )
 
     except Exception:
         logger.exception(

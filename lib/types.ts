@@ -9,6 +9,8 @@ export interface Message {
   timestamp: Date
   starred?: boolean
   feedback?: 'helpful' | 'creative' | 'inaccurate' | 'too-long' | null
+  routedModel?: string
+  routeReason?: string
 }
 
 export interface FileChip {

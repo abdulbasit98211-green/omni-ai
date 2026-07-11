@@ -25,11 +25,23 @@ export default function MessageBubble({ message, onCopy, onToggleStar }: { messa
 
   return (
     <div className="flex flex-col items-start mb-6 w-full max-w-[90%] sm:max-w-[85%] group">
-      <div className="flex items-center gap-2 mb-1.5 pl-1">
+      <div className="flex items-center gap-2 mb-1.5 pl-1 flex-wrap">
          <div className="bg-white px-2 py-0.5 rounded-full flex items-center gap-1.5 border border-border shadow-sm">
            <div className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: message.modelColor || '#E8E4F9' }}></div>
            <span className="text-[10px] font-medium text-text-secondary tracking-wide">{message.model}</span>
          </div>
+         {/* Phase 1: Auto-routing badge */}
+         {message.routedModel && (
+           <div
+             className="bg-violet-50 border border-violet-200 px-2 py-0.5 rounded-full flex items-center gap-1 cursor-default"
+             title={message.routeReason || 'Auto-routed'}
+           >
+             <span className="text-[10px]">⚡</span>
+             <span className="text-[10px] font-medium text-violet-600">
+               Auto → {message.routedModel}
+             </span>
+           </div>
+         )}
          <span className="text-[10px] text-text-muted opacity-0 group-hover:opacity-100 transition-opacity">
             {message.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
          </span>
