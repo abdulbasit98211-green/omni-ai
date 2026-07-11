@@ -61,4 +61,60 @@ test.describe('OmniAI Chat Smoke Test', () => {
     await expect(page.locator('text=Hi, this is a test message!')).toBeVisible();
     await expect(page.locator('text=Hello! I am a mocked AI assistant response.')).toBeVisible();
   });
+
+  test('should show two distinct model responses in compare mode', async ({ page }) => {
+    const testEmail = `user-compare-${Date.now()}@example.com`;
+    const testPassword = 'SecurePassword123';
+
+    await page.goto('/login');
+    await page.getByRole('button', { name: 'Sign Up', exact: true }).click();
+    await page.getByPlaceholder('you@example.com').fill(testEmail);
+    const passwordInputs = page.locator('input[type="password"]');
+    await passwordInputs.nth(0).fill(testPassword);
+    await passwordInputs.nth(1).fill(testPassword);
+    await page.getByRole('button', { name: 'Create Account' }).click();
+    await expect(page).toHaveURL('/', { timeout: 15000 });
+
+    // Mock chat to return different content based on model
+    await page.route('**/api/chat', async (route) => {
+      const postData = JSON.parse(route.request().postData() || '{}');
+      const isSplit = postData.model === 'gemini-1.5-pro' || postData.model === 'google/gemini-pro-1.5';
+      const reply = isSplit ? 'Response from Model B.' : 'Response from Model A.';
+      
+      await route.fulfill({
+        status: 200,
+        contentType: 'text/event-stream',
+        body: `data: {"content": "${reply}"}\n\n`,
+      });
+    });
+
+    await page.route('**/api/history', async (route) => {
+      if (route.request().method() === 'POST') {
+        await route.fulfill({ status: 200, contentType: 'application/json', body: '{"status": "saved"}' });
+      } else {
+        await route.fallback();
+      }
+    });
+
+    await page.route('**/api/preferences', async (route) => {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: '{"status": "saved"}' });
+    });
+
+    // Open settings and enable compare mode
+    await page.locator('button[title="Settings"]').click();
+    await page.getByText('Compare Mode').click();
+    await page.getByRole('button', { name: 'Save Changes' }).click();
+
+    // Send a message
+    const chatInput = page.getByPlaceholder('Ask anything...');
+    await chatInput.fill('Compare test!');
+    await chatInput.press('Enter');
+
+    // Wait for the two distinct responses to appear
+    await expect(page.locator('text=Response from Model A.')).toBeVisible();
+    await expect(page.locator('text=Response from Model B.')).toBeVisible();
+    
+    // Pick winner button should be visible
+    await expect(page.locator('text=Pick the better response:')).toBeVisible();
+  });
 });

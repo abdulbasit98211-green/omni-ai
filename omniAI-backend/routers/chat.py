@@ -15,7 +15,7 @@ router = APIRouter()
 @limiter.limit("20/minute")
 async def chat(request: Request, payload: ChatRequest, user_id: str = Depends(require_user)):
     try:
-        result, routed_model, route_reason = await route(payload)
+        result, routed_model, route_reason = await route(payload, user_id=user_id)
 
         if payload.stream:
             async def generate():

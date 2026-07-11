@@ -2,7 +2,7 @@ import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from routers import chat, history, models, upload, voice, authrouter
+from routers import chat, history, models, upload, voice, authrouter, preferences
 from core.database import init_db, close_db
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
@@ -45,7 +45,8 @@ app.include_router(chat.router,    prefix="/api")
 app.include_router(history.router, prefix="/api")
 app.include_router(models.router,  prefix="/api")
 app.include_router(upload.router,  prefix="/api")
-app.include_router(voice.router,   prefix="/api")
+app.include_router(voice.router,       prefix="/api")
+app.include_router(preferences.router, prefix="/api")
 
 
 @app.get("/")

@@ -1,11 +1,29 @@
+"""
+routers/upload.py — Phase 3 RAG: chunk + embed documents on upload.
+
+Images: unchanged (base64 data_uri returned).
+Documents (PDF/DOCX/TXT):
+  - Extract text (unchanged).
+  - Chunk with embedder.chunk_text().
+  - Embed all chunks with embedder.embed_chunks() (uses OPENAI_API_KEY).
+  - Insert rows into document_chunks for the (user_id, session_id) pair.
+  - Return { document_id, filename, chunks, size } — no longer the full text.
+
+If OPENAI_API_KEY is missing or embedding fails, the endpoint still succeeds
+but returns the full text inline (fallback to old behaviour) so the UI stays
+functional.
+"""
+
 import logging
 import io
 import base64
-from fastapi import APIRouter, UploadFile, File, HTTPException, Request, Depends
+import uuid
+from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Request, Depends
 import pypdf
 import docx
 from core.auth import require_user
 from core.rate_limit import limiter
+from core.database import get_db
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -15,7 +33,12 @@ MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
 
 @router.post("/upload")
 @limiter.limit("10/minute")
-async def upload_file(request: Request, file: UploadFile = File(...), user_id: str = Depends(require_user)):
+async def upload_file(
+    request: Request,
+    file: UploadFile = File(...),
+    session_id: str = Form(default=""),   # Phase 3: associate chunks with a session
+    user_id: str = Depends(require_user),
+):
     filename = file.filename or ""
     content_type = file.content_type or "application/octet-stream"
 
@@ -53,7 +76,61 @@ async def upload_file(request: Request, file: UploadFile = File(...), user_id: s
                 if len(content) > 1024 * 1024
                 else f"{len(content) / 1024:.1f} KB"
             )
-            return {"filename": filename, "text": extracted_text, "type": "document", "size": size_label}
+
+            # --- Phase 3: chunk + embed + store ---
+            try:
+                from agents.embedder import chunk_text, embed_chunks
+
+                doc_id = str(uuid.uuid4())
+                chunks = chunk_text(extracted_text)
+                embeddings = await embed_chunks(chunks)
+
+                with get_db() as conn:
+                    with conn.cursor() as cursor:
+                        for i, (chunk, emb) in enumerate(zip(chunks, embeddings)):
+                            chunk_id = str(uuid.uuid4())
+                            emb_str = "[" + ",".join(str(v) for v in emb) + "]"
+                            cursor.execute(
+                                """
+                                INSERT INTO document_chunks
+                                    (id, user_id, session_id, filename, chunk_index, chunk_text, embedding)
+                                VALUES (%s, %s, %s, %s, %s, %s, %s::vector)
+                                """,
+                                (
+                                    chunk_id,
+                                    user_id,
+                                    session_id or None,
+                                    filename,
+                                    i,
+                                    chunk,
+                                    emb_str,
+                                ),
+                            )
+                    conn.commit()
+
+                logger.info(
+                    "Stored %d chunks for file=%r user=%s session=%s",
+                    len(chunks), filename, user_id, session_id or "none",
+                )
+                return {
+                    "document_id": doc_id,
+                    "filename": filename,
+                    "chunks": len(chunks),
+                    "size": size_label,
+                    "type": "document",
+                }
+
+            except Exception as embed_err:
+                # Embedding unavailable — fall back to inline text (old behaviour)
+                logger.warning(
+                    "Embedding failed for %r: %s — returning full text inline.", filename, embed_err
+                )
+                return {
+                    "filename": filename,
+                    "text": extracted_text,
+                    "type": "document",
+                    "size": size_label,
+                }
 
         elif filename.lower().endswith((".png", ".jpg", ".jpeg", ".webp")):
             encoded_string = base64.b64encode(content).decode("utf-8")

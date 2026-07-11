@@ -79,14 +79,53 @@ def init_db():
                 )
                 """)
 
-                # Make sure user_id column exists (Postgres makes it easy to attempt an ALTER TABLE and catch the DuplicateColumn error)
+                # Phase 2: model preference feedback (used to train auto-router later)
+                cursor.execute("""
+                CREATE TABLE IF NOT EXISTS model_preferences (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+                    prompt TEXT NOT NULL,
+                    winner_model TEXT NOT NULL,
+                    loser_model TEXT NOT NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+                """)
+
+                # --- Additive migrations (safe to run repeatedly) ---
+                # sessions.user_id column
                 try:
-                    # using an implicit savepoint/transaction handling for safe failure
                     with conn.transaction():
                         cursor.execute("ALTER TABLE sessions ADD COLUMN user_id TEXT")
-                        logger.info("Migrated sessions table: added user_id column.")
+                        logger.info("Migrated sessions: added user_id.")
                 except psycopg.errors.DuplicateColumn:
-                    pass  # Column already exists
+                    pass
+
+                # Phase 4: sessions.summary column for rolling memory
+                try:
+                    with conn.transaction():
+                        cursor.execute("ALTER TABLE sessions ADD COLUMN summary TEXT")
+                        logger.info("Migrated sessions: added summary.")
+                except psycopg.errors.DuplicateColumn:
+                    pass
+
+                # Phase 3: pgvector extension + document_chunks table
+                try:
+                    cursor.execute("CREATE EXTENSION IF NOT EXISTS vector")
+                except Exception:
+                    logger.warning("pgvector extension not available — RAG disabled.")
+
+                cursor.execute("""
+                CREATE TABLE IF NOT EXISTS document_chunks (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+                    session_id TEXT REFERENCES sessions(id) ON DELETE CASCADE,
+                    filename TEXT NOT NULL,
+                    chunk_index INT NOT NULL,
+                    chunk_text TEXT NOT NULL,
+                    embedding vector(1536),
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+                """)
 
             conn.commit()
             logger.info("Database initialized successfully at Postgres instance.")

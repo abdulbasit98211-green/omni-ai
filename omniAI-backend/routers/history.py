@@ -1,10 +1,11 @@
 import logging
 import uuid
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, BackgroundTasks
 from core.database import get_db
 from core.auth import require_user
 from models.schemas import HistoryItem, SessionDetail, ChatMessage
 from typing import List
+from agents.memory import summarize_if_needed
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -61,7 +62,7 @@ def get_session(session_id: str, user_id: str = Depends(require_user)):
 
 
 @router.post("/history")
-def save_chat(session: SessionDetail, user_id: str = Depends(require_user)):
+def save_chat(session: SessionDetail, background_tasks: BackgroundTasks, user_id: str = Depends(require_user)):
     with get_db() as conn:
         with conn.cursor() as cursor:
             # Upsert session — only updates when user_id matches (or it is a new insert)
@@ -103,6 +104,13 @@ def save_chat(session: SessionDetail, user_id: str = Depends(require_user)):
 
         conn.commit()
     logger.info("Saved session %s (%d messages) for user %s.", session.id, len(session.messages), user_id)
+
+    # Phase 4: fire memory summarizer in background
+    from agents.memory import summarize_if_needed
+    # We must convert Pydantic ChatMessage objects to dicts for summarize_if_needed
+    msg_dicts = [{"role": m.role, "content": m.content} for m in session.messages]
+    background_tasks.add_task(summarize_if_needed, session.id, user_id, msg_dicts)
+
     return {"status": "saved"}
 
 

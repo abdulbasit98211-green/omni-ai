@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import { useSession } from 'next-auth/react';
 import { Message, FileChip, ToastItem, Model } from '@/lib/types';
 import { MODELS } from '@/lib/models';
@@ -22,12 +22,15 @@ export default function Page() {
   const { data: session } = useSession();
   const [activeModel, setActiveModel] = useState<Model>(MODELS[2]); // Claude default
   const [messages, setMessages] = useState<Message[]>([]);
+  const [compareMessages, setCompareMessages] = useState<Message[]>([]);  // Phase 2: real compare
   const [history, setHistory] = useState<any[]>([]);
   const [isTyping, setIsTyping] = useState(false);
+  const [isSplitTyping, setIsSplitTyping] = useState(false);  // Phase 2
   const [fileChips, setFileChips] = useState<FileChip[]>([]);
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [lastUserPrompt, setLastUserPrompt] = useState('');  // Phase 2: for Pick Winner
 
   // Modals state
   const [searchOpen, setSearchOpen] = useState(false);
@@ -145,6 +148,7 @@ export default function Page() {
       if (res.ok) {
         const data = await res.json();
         setActiveChatId(data.id);
+        setCompareMessages([]);  // Phase 2: clear compare on session load
         const modelObj = MODELS.find(m => m.id === data.model) || MODELS[2];
         setActiveModel(modelObj);
         setMessages(data.messages.map((m: any, i: number) => ({
@@ -232,8 +236,10 @@ export default function Page() {
 
     const newMessages = [...messages, userMsg];
     setMessages(newMessages);
+    setCompareMessages([]);  // Phase 2: reset split on new send
     setFileChips([]); // Clear chips
     setIsTyping(true);
+    setLastUserPrompt(text);  // Phase 2
 
     // Initial ID if new chat
     let currentId = activeChatId;
@@ -242,7 +248,15 @@ export default function Page() {
       setActiveChatId(currentId);
     }
 
-    const triggerAIRequest = async (model: Model, chatHistory: any[], chatId: string, isPrimary: boolean = true) => {
+    // Phase 2: triggerAIRequest accepts the setter so split messages go into compareMessages
+    const triggerAIRequest = async (
+      model: Model,
+      chatHistory: any[],
+      chatId: string,
+      isPrimary: boolean = true,
+      setMsgs: React.Dispatch<React.SetStateAction<Message[]>> = setMessages,
+      setTyping: React.Dispatch<React.SetStateAction<boolean>> = setIsTyping,
+    ) => {
       const aiMsgId = `ai-${isPrimary ? 'p' : 's'}-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
       const aiMsg: Message = {
         id: aiMsgId,
@@ -252,8 +266,8 @@ export default function Page() {
         modelColor: model.color,
         timestamp: new Date()
       };
-      
-      setMessages(prev => [...prev, aiMsg]);
+
+      setMsgs(prev => [...prev, aiMsg]);
 
       try {
         const response = await fetch(`${API_BASE}/api/chat`, {
@@ -296,15 +310,15 @@ export default function Page() {
                   // Phase 1: route_info event carries routing metadata
                   if (data.event === 'route_info') {
                     const routedName = data.model;
-                    setMessages(prev => prev.map(m =>
+                    setMsgs(prev => prev.map(m =>
                       m.id === aiMsgId
                         ? { ...m, routedModel: routedName, routeReason: data.reason }
                         : m
                     ));
                   } else if (data.content) {
-                    setIsTyping(false);
+                    setTyping(false);
                     fullContent += data.content;
-                    setMessages(prev => prev.map(m =>
+                    setMsgs(prev => prev.map(m =>
                       m.id === aiMsgId ? { ...m, content: fullContent } : m
                     ));
                   }
@@ -339,20 +353,20 @@ export default function Page() {
         }
 
       } catch (error) {
-        setMessages(prev => prev.map(m => 
-          m.id === aiMsgId 
-            ? { ...m, content: 'Error connecting to backend. Please check your connection and try again.' } 
+        setMsgs(prev => prev.map(m =>
+          m.id === aiMsgId
+            ? { ...m, content: 'Error connecting to backend. Please check your connection and try again.' }
             : m
         ));
       }
     };
 
     // Trigger Primary Request
-    triggerAIRequest(activeModel, apiMessages, currentId, true);
+    triggerAIRequest(activeModel, apiMessages, currentId, true, setMessages, setIsTyping);
 
-    // Trigger Split Request if Comparison is enabled
+    // Phase 2: Trigger Split Request independently into compareMessages
     if (settings.compareMode) {
-      triggerAIRequest(splitModel, apiMessages, currentId, false);
+      triggerAIRequest(splitModel, apiMessages, currentId, false, setCompareMessages, setIsSplitTyping);
     }
   };
 
@@ -489,28 +503,65 @@ export default function Page() {
           </div>
 
           {settings.compareMode && (
-
-            <div className="flex-1 flex flex-col h-full bg-surface/30">
-              <div className="px-4 py-3 border-b border-border flex items-center justify-between bg-white/50 backdrop-blur-sm z-10">
-                <span className="text-sm font-semibold tracking-wide text-text-secondary">COMPARISON</span>
-                <div className="flex items-center gap-1.5 bg-white px-2 py-0.5 rounded-full border border-border">
-                  <div className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: splitModel.color }}></div>
-                  <span className="text-[11px] font-medium text-text-secondary">{splitModel.name}</span>
+            <>
+              {/* Phase 2: Pick Winner divider bar */}
+              {compareMessages.some(m => m.role === 'ai') && messages.some(m => m.role === 'ai') && (
+                <div className="flex items-center justify-center gap-3 px-4 py-2 border-y border-border bg-surface/50 shrink-0">
+                  <span className="text-[11px] font-medium text-text-secondary">Pick the better response:</span>
+                  <button
+                    id="pick-winner-left"
+                    className="px-3 py-1 text-xs font-semibold rounded-full border border-[color:var(--color-accent)] text-[color:var(--color-accent)] hover:bg-[color:var(--color-accent)] hover:text-white transition-all"
+                    onClick={async () => {
+                      addToast(`👍 ${activeModel.name} preferred`);
+                      await fetch(`${API_BASE}/api/preferences`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+                        body: JSON.stringify({ prompt: lastUserPrompt.slice(0, 200), winner_model: activeModel.id, loser_model: splitModel.id }),
+                      });
+                    }}
+                  >
+                    👍 {activeModel.name} wins
+                  </button>
+                  <button
+                    id="pick-winner-right"
+                    className="px-3 py-1 text-xs font-semibold rounded-full border border-[color:var(--color-accent)] text-[color:var(--color-accent)] hover:bg-[color:var(--color-accent)] hover:text-white transition-all"
+                    onClick={async () => {
+                      addToast(`👍 ${splitModel.name} preferred`);
+                      await fetch(`${API_BASE}/api/preferences`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+                        body: JSON.stringify({ prompt: lastUserPrompt.slice(0, 200), winner_model: splitModel.id, loser_model: activeModel.id }),
+                      });
+                    }}
+                  >
+                    👍 {splitModel.name} wins
+                  </button>
                 </div>
+              )}
+
+              <div className="flex-1 flex flex-col h-full bg-surface/30 min-h-0">
+                <div className="px-4 py-3 border-b border-border flex items-center justify-between bg-white/50 backdrop-blur-sm z-10">
+                  <span className="text-sm font-semibold tracking-wide text-text-secondary">COMPARISON</span>
+                  <div className="flex items-center gap-1.5 bg-white px-2 py-0.5 rounded-full border border-border">
+                    <div className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: splitModel.color }}></div>
+                    <span className="text-[11px] font-medium text-text-secondary">{splitModel.name}</span>
+                  </div>
+                </div>
+                {/* Phase 2: render REAL compareMessages, not a hacked copy of messages */}
+                <ChatArea
+                  messages={[
+                    // Show user messages from primary pane (shared context)
+                    ...messages.filter(m => m.role === 'user').map(m => ({ ...m, onToggleStar: () => handleToggleStar(m.id) })),
+                    // Show AI messages from the split model's independent stream
+                    ...compareMessages.filter(m => m.role === 'ai').map(m => ({ ...m, onToggleStar: () => {} })),
+                  ].sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime())}
+                  isTyping={isSplitTyping}
+                  activeModel={splitModel}
+                  onCopy={handleCopy}
+                  onSuggestionClick={handleSuggestion}
+                />
               </div>
-              <ChatArea
-                messages={messages.map(m => {
-                  if (m.role === 'ai') {
-                    return { ...m, model: splitModel.name, modelColor: splitModel.color, content: `[Alternative View] ` + m.content, onToggleStar: () => handleToggleStar(m.id) };
-                  }
-                  return m;
-                })}
-                isTyping={isTyping}
-                activeModel={splitModel}
-                onCopy={handleCopy}
-                onSuggestionClick={handleSuggestion}
-              />
-            </div>
+            </>
           )}
         </div>
 
