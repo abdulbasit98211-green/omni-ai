@@ -2,10 +2,12 @@ import { NextAuthOptions } from 'next-auth';
 import CredentialsProvider from 'next-auth/providers/credentials';
 import { SignJWT } from 'jose';
 
-const jwtSecret = new TextEncoder().encode(process.env.NEXTAUTH_SECRET!);
+const secretKey = process.env.NEXTAUTH_SECRET || 'default-fallback-secret-key-32-chars-long-or-more';
+const jwtSecret = new TextEncoder().encode(secretKey);
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 
 export const authOptions: NextAuthOptions = {
+  secret: secretKey,
   providers: [
     CredentialsProvider({
       name: 'Credentials',
