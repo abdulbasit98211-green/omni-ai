@@ -136,7 +136,7 @@ function LoginForm() {
             Every AI model.
           </h1>
           <p className="text-purple-200 text-base leading-relaxed mb-10">
-            Chat with the world's most powerful AI models — all in one beautifully unified experience.
+            Chat with the world&apos;s most powerful AI models — all in one beautifully unified experience.
           </p>
 
           {/* Feature list */}
@@ -322,6 +322,31 @@ function LoginForm() {
               {tab === 'signin' ? 'Sign up' : 'Sign in'}
             </button>
           </p>
+
+          {/* Divider */}
+          <div className="flex items-center gap-3 mt-6">
+            <div className="flex-1 h-px" style={{ background: 'var(--border)' }} />
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>or</span>
+            <div className="flex-1 h-px" style={{ background: 'var(--border)' }} />
+          </div>
+
+          {/* Guest / Skip button */}
+          <button
+            onClick={() => router.push('/')}
+            className="w-full mt-4 py-3 rounded-xl text-sm font-medium transition-all flex items-center justify-center gap-2 hover:opacity-80"
+            style={{
+              background: 'transparent',
+              border: '1px solid var(--border)',
+              color: 'var(--text-secondary)',
+              cursor: 'pointer',
+            }}
+          >
+            Continue as Guest
+          </button>
+          <p className="text-center text-xs mt-2" style={{ color: 'var(--text-muted)' }}>
+            Guest chats are not saved
+          </p>
+
         </div>
       </div>
     </div>

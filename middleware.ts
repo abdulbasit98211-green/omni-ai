@@ -1,6 +1,6 @@
 export { default } from 'next-auth/middleware';
 
 export const config = {
-  // Protect everything except: NextAuth API, login page, and Next.js internals.
-  matcher: ['/((?!api/auth|login|_next/static|_next/image|favicon.ico).*)'],
+  // Only protect specific authenticated routes; home page (/) is public for guest mode.
+  matcher: ['/settings', '/profile', '/history'],
 };
